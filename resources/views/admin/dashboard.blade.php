@@ -109,6 +109,10 @@
                 <div class="text-xs font-mono-tech text-emerald-400 mt-1">✓ PWA Ready & Offline</div>
             </div>
             <div class="flex items-center gap-1.5">
+                <a href="{{ route('app.download') }}" target="_blank"
+                   class="p-2.5 bg-emerald-900/60 hover:bg-emerald-800 text-emerald-200 rounded-lg text-sm transition border border-emerald-700" title="Halaman muat turun & panduan pemasangan app">
+                    📲 App
+                </a>
                 <button onclick="openQrModal()" class="p-2.5 bg-slate-800 hover:bg-slate-700 text-amber-400 rounded-lg text-sm transition border border-slate-700" title="Jana Kod QR">
                     🖨️ QR
                 </button>
@@ -533,6 +537,13 @@
                 <input type="number" name="evacuation_timer_minutes" value="{{ $defaultTimerMinutes ?? 3 }}" min="0" max="120" required
                        class="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-2.5 text-white font-bold font-mono-tech text-sm focus:border-amber-500 focus:outline-none">
                 <p class="text-[11px] text-slate-500 font-mono-tech mt-1">Masa countdown lalai (cth: 3 minit) yang dipaparkan kepada penghuni semasa latihan/kecemasan. Set 0 untuk matikan.</p>
+            </div>
+
+            <div>
+                <label class="block text-xs uppercase tracking-wider text-slate-400 font-mono-tech mb-1">Pautan Muat Turun APK</label>
+                <input type="url" name="apk_download_url" value="{{ $apkDownloadUrl ?? '' }}" maxlength="500"
+                       class="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-2.5 text-white font-mono-tech text-sm focus:border-amber-500 focus:outline-none">
+                <p class="text-[11px] text-slate-500 font-mono-tech mt-1">Digunakan oleh butang muat turun di halaman <a href="{{ route('app.download') }}" target="_blank" class="text-amber-400 hover:underline">{{ route('app.download') }}</a>.</p>
             </div>
 
             <div class="flex items-center gap-2 font-mono-tech text-xs text-slate-300 pt-2">

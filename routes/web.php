@@ -9,6 +9,9 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [EvacuationController::class, 'index'])->name('evacuation.client');
 Route::get('/evacuate', [EvacuationController::class, 'index'])->name('evacuation.direct');
 Route::view('/privacy', 'privacy')->name('privacy.policy');
+Route::get('/app', [EvacuationController::class, 'landing'])->name('app.download');
+Route::redirect('/muat-turun', '/app');
+Route::redirect('/download', '/app');
 
 // Authentication (Admin)
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');

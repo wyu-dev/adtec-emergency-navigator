@@ -34,6 +34,14 @@ class EvacuationController extends Controller
         return view('client.navigator', compact('activeAlert', 'assemblyPoint', 'vapidPublicKey', 'sirenEnabled', 'isNativeApp'));
     }
 
+    public function landing()
+    {
+        return view('landing', [
+            'apkUrl' => AdminSetting::get('apk_download_url', 'https://bit.ly/fire-drill-adtec'),
+            'apkSize' => AdminSetting::get('apk_size_label', '4.5 MB'),
+        ]);
+    }
+
     public function status()
     {
         $activeAlert = EmergencyAlert::getActiveAlert();

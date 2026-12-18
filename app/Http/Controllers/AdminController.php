@@ -33,6 +33,7 @@ class AdminController extends Controller
         $emergencyPin = AdminSetting::get('emergency_pin', '9999');
         $sirenEnabled = AdminSetting::get('siren_sound_enabled', '1');
         $defaultTimerMinutes = (int) AdminSetting::get('evacuation_timer_minutes', '3');
+        $apkDownloadUrl = AdminSetting::get('apk_download_url', 'https://bit.ly/fire-drill-adtec');
 
         $activeAssemblyPoint = AssemblyPoint::where('is_active', true)->first()
             ?? $assemblyPoints->first();
@@ -57,6 +58,7 @@ class AdminController extends Controller
             'emergencyPin',
             'sirenEnabled',
             'defaultTimerMinutes',
+            'apkDownloadUrl',
             'recentCheckIns',
             'safeCount',
             'injuredCount',
@@ -243,12 +245,16 @@ class AdminController extends Controller
             'emergency_pin' => ['required', 'string', 'min:4', 'max:10'],
             'siren_sound_enabled' => ['nullable', 'boolean'],
             'evacuation_timer_minutes' => ['nullable', 'integer', 'min:0', 'max:120'],
+            'apk_download_url' => ['nullable', 'url', 'max:500'],
         ]);
 
         AdminSetting::set('emergency_pin', $validated['emergency_pin']);
         AdminSetting::set('siren_sound_enabled', !empty($validated['siren_sound_enabled']) ? '1' : '0');
         if (isset($validated['evacuation_timer_minutes'])) {
             AdminSetting::set('evacuation_timer_minutes', (string) $validated['evacuation_timer_minutes']);
+        }
+        if (!empty($validated['apk_download_url'])) {
+            AdminSetting::set('apk_download_url', $validated['apk_download_url']);
         }
 
         return redirect()->route('admin.dashboard')
