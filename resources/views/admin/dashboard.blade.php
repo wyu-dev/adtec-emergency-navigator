@@ -23,7 +23,14 @@
                     </div>
                 </div>
 
-                <div class="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 w-full md:w-auto">
+                    @if($activeAlert->duration_seconds)
+                        <div class="bg-slate-950/80 border border-red-500/60 rounded-xl px-5 py-3 text-center font-mono-tech">
+                            <div class="text-[10px] uppercase tracking-widest text-red-300" id="admin-timer-label">⏱ BAKI MASA SASARAN</div>
+                            <div class="text-3xl font-extrabold text-amber-400 tracking-wider mt-0.5" id="admin-timer-display">--:--</div>
+                            <div class="text-[10px] text-slate-400">Sasaran: {{ intdiv($activeAlert->duration_seconds, 60) }} minit</div>
+                        </div>
+                    @endif
                     <form action="{{ route('admin.alert.resolve') }}" method="POST" onsubmit="return confirm('Adakah anda pasti mahu menamatkan amaran kecemasan ini? Notifikasi All-Clear akan dihantar.');">
                         @csrf
                         <button type="submit" class="w-full sm:w-auto px-6 py-4 bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold rounded-xl uppercase tracking-wider text-sm transition shadow-lg shadow-emerald-900/50 flex items-center justify-center gap-2">
@@ -79,7 +86,7 @@
         <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4">
             <div class="text-xs font-mono-tech text-slate-400 uppercase tracking-wider mb-1">Peranti Pelajar Berdaftar</div>
             <div class="text-2xl font-bold text-emerald-400 font-mono-tech">{{ $subscriberCount }} <span class="text-xs text-slate-500 font-normal">peranti</span></div>
-            <div class="text-xs font-mono-tech text-slate-500 mt-1">Web Push Notification Aktif</div>
+            <div class="text-xs font-mono-tech text-slate-500 mt-1">App Siren ({{ $fcmCount ?? 0 }}) & Web Push Aktif</div>
         </div>
 
         <!-- Card 3: Emergency PIN -->
@@ -363,6 +370,25 @@
             </div>
 
             <div>
+                <div class="flex items-center justify-between mb-1">
+                    <label class="block text-xs uppercase tracking-wider text-slate-400 font-mono-tech">Tempoh Pemasa Pengungsian (Minit)</label>
+                    <span class="text-[11px] font-mono-tech text-amber-400">0 = Tiada Pemasa</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <input type="number" name="duration_minutes" id="alert-duration-input" min="0" max="120" value="{{ $defaultTimerMinutes ?? 3 }}" required
+                           class="w-24 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-amber-400 font-bold text-center font-mono-tech text-base focus:border-amber-500 focus:outline-none">
+                    <div class="flex flex-wrap gap-1.5 font-mono-tech text-xs">
+                        @foreach([1, 2, 3, 5, 10, 0] as $preset)
+                            <button type="button" onclick="document.getElementById('alert-duration-input').value='{{ $preset }}'"
+                                    class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg transition">
+                                {{ $preset > 0 ? $preset.'m' : 'Tiada' }}
+                            </button>
+                        @endforeach
+                    </div>
+                </div>
+            </div>
+
+            <div>
                 <label class="block text-xs uppercase tracking-wider text-slate-400 font-mono-tech mb-1">Tajuk Notifikasi</label>
                 <input type="text" name="title" id="alert-title-input" value="AMARAN PENGUNGSIAN BANGUNAN!" required
                        class="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-2.5 text-white font-mono-tech text-sm focus:border-red-500 focus:outline-none">
@@ -502,6 +528,13 @@
                 <p class="text-[11px] text-slate-500 font-mono-tech mt-1">Kod ini digunakan untuk log masuk pantas dan pintasan cemas tanpa kata laluan.</p>
             </div>
 
+            <div>
+                <label class="block text-xs uppercase tracking-wider text-slate-400 font-mono-tech mb-1">Tempoh Pemasa Pengungsian Lalai (Minit)</label>
+                <input type="number" name="evacuation_timer_minutes" value="{{ $defaultTimerMinutes ?? 3 }}" min="0" max="120" required
+                       class="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-2.5 text-white font-bold font-mono-tech text-sm focus:border-amber-500 focus:outline-none">
+                <p class="text-[11px] text-slate-500 font-mono-tech mt-1">Masa countdown lalai (cth: 3 minit) yang dipaparkan kepada penghuni semasa latihan/kecemasan. Set 0 untuk matikan.</p>
+            </div>
+
             <div class="flex items-center gap-2 font-mono-tech text-xs text-slate-300 pt-2">
                 <input type="checkbox" name="siren_sound_enabled" value="1" id="siren-toggle" {{ $sirenEnabled ? 'checked' : '' }} class="rounded bg-slate-950 border-slate-800 text-red-500">
                 <label for="siren-toggle">Bunyikan Siren Amaran Audio secara automatik pada telefon pelajar</label>
@@ -595,6 +628,39 @@
     function openSettingsModal() {
         openModal('modal-settings');
     }
+
+    @if($activeAlert && $activeAlert->duration_seconds)
+    (function() {
+        let remaining = {{ (int) $activeAlert->remainingSeconds() }};
+        const deadlineMs = Date.now() + (remaining * 1000);
+        const disp = document.getElementById('admin-timer-display');
+        const lbl = document.getElementById('admin-timer-label');
+
+        function fmt(sec) {
+            const s = Math.abs(sec);
+            const m = Math.floor(s / 60);
+            const r = s % 60;
+            return String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
+        }
+
+        function tick() {
+            if (!disp) return;
+            const rem = Math.round((deadlineMs - Date.now()) / 1000);
+            if (rem > 0) {
+                disp.textContent = fmt(rem);
+                disp.className = rem <= 30
+                    ? 'text-3xl font-extrabold text-red-400 tracking-wider mt-0.5 animate-pulse'
+                    : 'text-3xl font-extrabold text-amber-400 tracking-wider mt-0.5';
+            } else {
+                if (lbl) lbl.textContent = '⚠️ MASA SASARAN TAMAT';
+                disp.textContent = '+' + fmt(rem);
+                disp.className = 'text-3xl font-extrabold text-red-400 tracking-wider mt-0.5 animate-pulse';
+            }
+        }
+        tick();
+        setInterval(tick, 1000);
+    })();
+    @endif
 </script>
 @endsection
 

@@ -27,9 +27,12 @@ class AdminController extends Controller
         $activeAlert = EmergencyAlert::getActiveAlert();
         $assemblyPoints = AssemblyPoint::orderBy('is_active', 'desc')->get();
         $recentAlerts = EmergencyAlert::with('assemblyPoint')->latest()->take(10)->get();
-        $subscriberCount = PushSubscription::count();
+        $webPushCount = PushSubscription::count();
+        $fcmCount = \App\Models\FcmToken::count();
+        $subscriberCount = $webPushCount + $fcmCount;
         $emergencyPin = AdminSetting::get('emergency_pin', '9999');
         $sirenEnabled = AdminSetting::get('siren_sound_enabled', '1');
+        $defaultTimerMinutes = (int) AdminSetting::get('evacuation_timer_minutes', '3');
 
         $activeAssemblyPoint = AssemblyPoint::where('is_active', true)->first()
             ?? $assemblyPoints->first();
@@ -50,8 +53,10 @@ class AdminController extends Controller
             'activeAssemblyPoint',
             'recentAlerts',
             'subscriberCount',
+            'fcmCount',
             'emergencyPin',
             'sirenEnabled',
+            'defaultTimerMinutes',
             'recentCheckIns',
             'safeCount',
             'injuredCount',
@@ -67,7 +72,13 @@ class AdminController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'message' => ['required', 'string'],
             'assembly_point_id' => ['required', 'exists:assembly_points,id'],
+            'duration_minutes' => ['nullable', 'integer', 'min:0', 'max:120'],
         ]);
+
+        $minutes = array_key_exists('duration_minutes', $validated) && $validated['duration_minutes'] !== null
+            ? (int) $validated['duration_minutes']
+            : (int) AdminSetting::get('evacuation_timer_minutes', '3');
+        $durationSeconds = $minutes > 0 ? $minutes * 60 : null;
 
         // Resolve any existing active alerts first
         EmergencyAlert::where('status', 'ACTIVE')->update([
@@ -86,6 +97,7 @@ class AdminController extends Controller
             'severity' => $validated['severity'],
             'title' => $validated['title'],
             'message' => $validated['message'],
+            'duration_seconds' => $durationSeconds,
             'assembly_point_id' => $validated['assembly_point_id'],
             'triggered_by' => $triggeredBy,
             'triggered_at' => now(),
@@ -104,6 +116,7 @@ class AdminController extends Controller
                 'alert_id' => $alert->id,
                 'type' => $alert->type,
                 'assembly_point' => $alert->assemblyPoint?->name,
+                'duration_seconds' => $durationSeconds,
             ]
         );
 
@@ -117,6 +130,7 @@ class AdminController extends Controller
                 'type' => $alert->type,
                 'severity' => $alert->severity,
                 'assembly_point' => $alert->assemblyPoint?->name ?? '',
+                'duration_seconds' => (string) ($durationSeconds ?? 0),
                 'url' => route('evacuation.client'),
             ]
         );
@@ -228,10 +242,14 @@ class AdminController extends Controller
         $validated = $request->validate([
             'emergency_pin' => ['required', 'string', 'min:4', 'max:10'],
             'siren_sound_enabled' => ['nullable', 'boolean'],
+            'evacuation_timer_minutes' => ['nullable', 'integer', 'min:0', 'max:120'],
         ]);
 
         AdminSetting::set('emergency_pin', $validated['emergency_pin']);
         AdminSetting::set('siren_sound_enabled', !empty($validated['siren_sound_enabled']) ? '1' : '0');
+        if (isset($validated['evacuation_timer_minutes'])) {
+            AdminSetting::set('evacuation_timer_minutes', (string) $validated['evacuation_timer_minutes']);
+        }
 
         return redirect()->route('admin.dashboard')
             ->with('status', 'Konfigurasi sistem keselamatan berjaya dikemaskini.');

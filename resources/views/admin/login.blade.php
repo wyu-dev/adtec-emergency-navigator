@@ -30,13 +30,13 @@
                 @csrf
                 <div>
                     <label class="block text-xs uppercase tracking-wider text-slate-400 font-mono-tech mb-1">Alamat Emel</label>
-                    <input type="email" name="email" value="{{ old('email', 'admin@adtec.edu.my') }}" required
+                    <input type="email" name="email" value="{{ old('email') }}" placeholder="emel@adtec.edu.my" required
                            class="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-2.5 text-slate-200 focus:outline-none focus:border-red-500 font-mono-tech text-sm transition">
                 </div>
 
                 <div>
                     <label class="block text-xs uppercase tracking-wider text-slate-400 font-mono-tech mb-1">Kata Laluan</label>
-                    <input type="password" name="password" value="password123" required
+                    <input type="password" name="password" placeholder="••••••••" required
                            class="w-full bg-slate-950 border border-slate-800 rounded-lg px-4 py-2.5 text-slate-200 focus:outline-none focus:border-red-500 font-mono-tech text-sm transition">
                 </div>
 
@@ -52,10 +52,6 @@
                     Log Masuk Rasmi
                 </button>
             </form>
-
-            <div class="p-3 rounded bg-slate-950/60 border border-slate-800/70 text-xs text-slate-400 font-mono-tech">
-                <span class="text-red-400 font-bold">Akaun Contoh:</span> admin@adtec.edu.my / password123
-            </div>
         </div>
 
         <!-- Form 2: Quick PIN -->
@@ -99,10 +95,6 @@
                     Sahkan Kod PIN
                 </button>
             </form>
-
-            <div class="p-3 rounded bg-slate-950/60 border border-slate-800/70 text-center text-xs text-slate-400 font-mono-tech">
-                <span class="text-amber-400 font-bold">PIN Lalai:</span> 9999
-            </div>
         </div>
     </div>
 </div>

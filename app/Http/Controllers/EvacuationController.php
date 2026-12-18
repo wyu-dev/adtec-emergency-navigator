@@ -48,6 +48,8 @@ class EvacuationController extends Controller
                 'message' => $activeAlert->message,
                 'type' => $activeAlert->type,
                 'severity' => $activeAlert->severity,
+                'duration_seconds' => $activeAlert->duration_seconds,
+                'remaining_seconds' => $activeAlert->remainingSeconds(),
                 'triggered_at' => $activeAlert->triggered_at?->toIso8601String(),
             ] : null,
             'assembly_point' => [

@@ -15,6 +15,7 @@ class EmergencyAlert extends Model
         'severity',
         'title',
         'message',
+        'duration_seconds',
         'triggered_by',
         'triggered_at',
         'resolved_at',
@@ -22,9 +23,22 @@ class EmergencyAlert extends Model
     ];
 
     protected $casts = [
+        'duration_seconds' => 'integer',
         'triggered_at' => 'datetime',
         'resolved_at' => 'datetime',
     ];
+
+    /**
+     * Signed remaining seconds until target evacuation deadline (negative if overtime).
+     */
+    public function remainingSeconds(): ?int
+    {
+        if (!$this->duration_seconds || !$this->triggered_at) {
+            return null;
+        }
+
+        return ($this->triggered_at->timestamp + $this->duration_seconds) - now()->timestamp;
+    }
 
     public function assemblyPoint()
     {

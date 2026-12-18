@@ -150,6 +150,90 @@
         .sop-title { font-size: 0.85rem; font-weight: 700; color: #f87171; letter-spacing: 1px; margin-bottom: 6px; display: flex; items-center; gap: 6px; }
         .sop-list { padding-left: 20px; font-size: 0.75rem; color: #cbd5e1; line-height: 1.4; font-family: 'Share Tech Mono', monospace; }
 
+        /* Evacuation Countdown Timer HUD */
+        #countdown-box {
+            display: none;
+            width: 100%;
+            background: linear-gradient(135deg, rgba(15, 23, 42, 0.96), rgba(22, 32, 50, 0.96));
+            border: 1.5px solid rgba(255, 214, 0, 0.45);
+            border-radius: 12px;
+            padding: 12px 14px;
+            box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45);
+            transition: border-color 0.3s, background 0.3s;
+        }
+        #countdown-box.show { display: block; }
+        #countdown-box.warn {
+            border-color: rgba(255, 106, 0, 0.75);
+        }
+        #countdown-box.urgent {
+            border-color: rgba(255, 45, 45, 0.9);
+            background: linear-gradient(135deg, rgba(69, 10, 10, 0.82), rgba(15, 23, 42, 0.96));
+            box-shadow: 0 0 22px rgba(255, 45, 45, 0.28);
+        }
+        #countdown-box.safe {
+            border-color: rgba(0, 230, 118, 0.65);
+            background: linear-gradient(135deg, rgba(6, 78, 59, 0.55), rgba(15, 23, 42, 0.96));
+        }
+        .cd-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 0.65rem;
+            letter-spacing: 1px;
+            color: var(--muted);
+            margin-bottom: 4px;
+        }
+        .cd-badge {
+            background: rgba(255, 214, 0, 0.14);
+            color: var(--yellow);
+            border: 1px solid rgba(255, 214, 0, 0.35);
+            padding: 1px 7px;
+            border-radius: 4px;
+            font-size: 0.6rem;
+        }
+        .cd-main {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        #countdown-time {
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 2.15rem;
+            font-weight: 700;
+            line-height: 1.05;
+            letter-spacing: 2px;
+            color: var(--yellow);
+            font-variant-numeric: tabular-nums;
+        }
+        #countdown-box.warn #countdown-time { color: var(--orange); }
+        #countdown-box.urgent #countdown-time { color: var(--red); animation: flicker 0.9s infinite alternate; }
+        #countdown-box.safe #countdown-time { color: var(--green); animation: none; }
+        #countdown-sub {
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 0.68rem;
+            color: #cbd5e1;
+            text-align: right;
+            flex: 1;
+        }
+        .cd-track {
+            width: 100%;
+            height: 6px;
+            background: rgba(15, 23, 42, 0.9);
+            border: 1px solid #1e293b;
+            border-radius: 999px;
+            overflow: hidden;
+            margin-top: 8px;
+        }
+        #countdown-bar {
+            height: 100%;
+            width: 100%;
+            background: linear-gradient(90deg, #00e676, #ffd600);
+            border-radius: 999px;
+            transition: width 0.95s linear, background 0.3s;
+        }
+
         /* Compass Visual */
         .compass-wrap { position: relative; width: 250px; height: 250px; margin: 4px 0; }
 
@@ -314,6 +398,23 @@
         <button onclick="toggleSirenMute()" id="btn-siren-mute" class="text-xs bg-red-950 text-red-300 border border-red-700 px-2.5 py-1 rounded">
             Bisukan Audio
         </button>
+    </div>
+
+    <!-- Evacuation Countdown Timer -->
+    <div id="countdown-box" class="{{ ($activeAlert && $activeAlert->duration_seconds) ? 'show' : '' }}">
+        <div class="cd-header">
+            <span id="countdown-label">⏱ MASA SASARAN BERKUMPUL</span>
+            <span class="cd-badge" id="countdown-target">
+                SASARAN: {{ ($activeAlert && $activeAlert->duration_seconds) ? intdiv($activeAlert->duration_seconds, 60) . ' MINIT' : '3 MINIT' }}
+            </span>
+        </div>
+        <div class="cd-main">
+            <div id="countdown-time">--:--</div>
+            <div id="countdown-sub">Bergerak segera ke zon berkumpul</div>
+        </div>
+        <div class="cd-track">
+            <div id="countdown-bar"></div>
+        </div>
     </div>
 
     <!-- Emergency SOP Box -->
@@ -566,6 +667,13 @@
     let sensorStarted = false;
     let isEmergencyActive = {{ $activeAlert ? 'true' : 'false' }};
     let sirenMuted = false;
+    let checkedInSafe = false;
+
+    // Countdown Timer State
+    let timerAlertId = {{ $activeAlert ? (int) $activeAlert->id : 'null' }};
+    let timerDurationSec = {{ ($activeAlert && $activeAlert->duration_seconds) ? (int) $activeAlert->duration_seconds : 0 }};
+    let timerDeadlineMs = {{ ($activeAlert && $activeAlert->duration_seconds && $activeAlert->remainingSeconds() !== null) ? 'Date.now() + (' . (int) $activeAlert->remainingSeconds() . ' * 1000)' : 'null' }};
+    let timerInterval = null;
 
     // Elements
     const arrowEl = document.getElementById('arrow-container');
@@ -583,6 +691,105 @@
     const sirenControls = document.getElementById('siren-controls');
     const destNameEl = document.getElementById('dest-name');
     const destCoordsEl = document.getElementById('dest-coords');
+    const countdownBox = document.getElementById('countdown-box');
+    const countdownTimeEl = document.getElementById('countdown-time');
+    const countdownSubEl = document.getElementById('countdown-sub');
+    const countdownLabelEl = document.getElementById('countdown-label');
+    const countdownTargetEl = document.getElementById('countdown-target');
+    const countdownBarEl = document.getElementById('countdown-bar');
+
+    // ── EVACUATION COUNTDOWN TIMER ───────────────────────────
+    function formatMMSS(sec) {
+        const s = Math.abs(Math.round(sec));
+        const m = Math.floor(s / 60);
+        const r = s % 60;
+        return String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
+    }
+
+    function renderCountdownTick() {
+        if (!isEmergencyActive || !timerDurationSec || timerDeadlineMs === null) {
+            countdownBox.classList.remove('show', 'warn', 'urgent', 'safe');
+            return;
+        }
+
+        const rem = Math.round((timerDeadlineMs - Date.now()) / 1000);
+        const minsTarget = Math.max(1, Math.round(timerDurationSec / 60));
+        countdownTargetEl.textContent = `SASARAN: ${minsTarget} MINIT`;
+
+        if (arrived || checkedInSafe) {
+            countdownBox.className = 'show safe';
+            countdownLabelEl.textContent = '✓ SELAMAT DI ZON BERKUMPUL';
+            countdownTimeEl.textContent = rem >= 0 ? formatMMSS(rem) : '00:00';
+            countdownSubEl.textContent = checkedInSafe
+                ? 'Kehadiran anda telah direkodkan'
+                : 'Sila tekan Sahkan Keselamatan';
+            const pct = Math.max(0, Math.min(100, (Math.max(0, rem) / timerDurationSec) * 100));
+            countdownBarEl.style.width = pct + '%';
+            countdownBarEl.style.background = '#00e676';
+            return;
+        }
+
+        if (rem > 0) {
+            countdownTimeEl.textContent = formatMMSS(rem);
+            const pct = Math.max(0, Math.min(100, (rem / timerDurationSec) * 100));
+            countdownBarEl.style.width = pct + '%';
+            countdownLabelEl.textContent = '⏱ MASA SASARAN BERKUMPUL';
+
+            if (rem <= 30) {
+                countdownBox.className = 'show urgent';
+                countdownSubEl.textContent = '🚨 SEGERA KE ZON BERKUMPUL!';
+                countdownBarEl.style.background = '#ff2d2d';
+            } else if (rem <= 60) {
+                countdownBox.className = 'show warn';
+                countdownSubEl.textContent = '⚡ Cepat! Kurang 1 minit lagi';
+                countdownBarEl.style.background = 'linear-gradient(90deg, #ff2d2d, #ff6a00)';
+            } else {
+                countdownBox.className = 'show';
+                countdownSubEl.textContent = 'Bergerak segera ke zon berkumpul';
+                countdownBarEl.style.background = 'linear-gradient(90deg, #00e676, #ffd600)';
+            }
+        } else {
+            countdownBox.className = 'show urgent';
+            countdownLabelEl.textContent = '⚠️ MASA SASARAN TAMAT';
+            countdownTimeEl.textContent = '00:00';
+            countdownSubEl.textContent = `Lewat +${formatMMSS(rem)} — Teruskan berkumpul!`;
+            countdownBarEl.style.width = '100%';
+            countdownBarEl.style.background = '#ff2d2d';
+        }
+    }
+
+    function syncCountdown(alertObj) {
+        if (!alertObj || !alertObj.duration_seconds || alertObj.remaining_seconds === null || alertObj.remaining_seconds === undefined) {
+            timerDurationSec = 0;
+            timerDeadlineMs = null;
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            }
+            countdownBox.classList.remove('show', 'warn', 'urgent', 'safe');
+            return;
+        }
+
+        const isNewAlert = timerAlertId !== alertObj.id;
+        if (isNewAlert) {
+            timerAlertId = alertObj.id;
+            checkedInSafe = false;
+            arrived = false;
+            arrivedBadge.classList.remove('show');
+        }
+
+        timerDurationSec = Number(alertObj.duration_seconds);
+        const serverDeadlineMs = Date.now() + (Number(alertObj.remaining_seconds) * 1000);
+
+        if (isNewAlert || timerDeadlineMs === null || Math.abs(serverDeadlineMs - timerDeadlineMs) > 2000) {
+            timerDeadlineMs = serverDeadlineMs;
+        }
+
+        renderCountdownTick();
+        if (!timerInterval) {
+            timerInterval = setInterval(renderCountdownTick, 1000);
+        }
+    }
 
     // ── WEB AUDIO SYNTHESIZER SIREN (Zero dependencies, works 100% offline!) ──
     let audioCtx = null;
@@ -993,6 +1200,10 @@
             });
             const data = await res.json().catch(() => ({}));
             if (res.ok) {
+                if (payload.status === 'SAFE') {
+                    checkedInSafe = true;
+                    renderCountdownTick();
+                }
                 alert(data.message || 'Pendaftaran kehadiran berjaya direkodkan!');
                 closeCheckInModal();
                 const mainBtn = document.getElementById('btn-checkin');
@@ -1027,24 +1238,28 @@
                 destCoordsEl.textContent = `${data.assembly_point.latitude}, ${data.assembly_point.longitude}`;
             }
 
-            if (data.is_emergency) {
+            if (data.is_emergency && data.alert) {
+                bannerText.textContent = data.alert.title;
                 if (!isEmergencyActive) {
                     // Newly triggered emergency!
                     isEmergencyActive = true;
+                    sirenMuted = false;
                     emergencyBanner.classList.add('show');
-                    bannerText.textContent = data.alert.title;
                     sopBox.classList.add('show');
                     setStatus('🚨 KECEMASAN AKTIF — Sila keluar sekarang!', 'err');
                     if (navigator.vibrate) navigator.vibrate([500, 250, 500, 250, 500]);
                     startEmergencySiren();
                 }
+                syncCountdown(data.alert);
             } else {
                 if (isEmergencyActive) {
                     // Emergency resolved (All clear)
                     isEmergencyActive = false;
+                    checkedInSafe = false;
                     emergencyBanner.classList.remove('show');
                     sopBox.classList.remove('show');
                     stopEmergencySiren();
+                    syncCountdown(null);
                     setStatus('🟢 KEADAAN SELAMAT (ALL CLEAR) — Sistem Siap Sedia', 'ok');
                 }
             }
@@ -1176,11 +1391,15 @@
         checkEmergencyStatus();
         setInterval(checkEmergencyStatus, 3000);
 
-        // If emergency is active upon loading, show siren & banner
+        // If emergency is active upon loading, show siren, countdown & banner
         if (isEmergencyActive) {
             emergencyBanner.classList.add('show');
             sopBox.classList.add('show');
             if (IS_NATIVE_APP) sirenControls.classList.add('show');
+            if (timerDurationSec > 0 && timerDeadlineMs !== null) {
+                renderCountdownTick();
+                if (!timerInterval) timerInterval = setInterval(renderCountdownTick, 1000);
+            }
             setStatus('🚨 KECEMASAN AKTIF — Sila keluar sekarang!', 'err');
         }
 
@@ -1193,7 +1412,7 @@
                     window.removeEventListener('deviceorientationabsolute', check, true);
                     if (!sensorStarted) {
                         sensorStarted = true;
-                        tryDeviceOrientation();
+                        startWebSensors();
                     }
                 }
             };
