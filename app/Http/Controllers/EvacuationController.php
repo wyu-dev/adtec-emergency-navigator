@@ -10,8 +10,10 @@ use Illuminate\Http\Request;
 
 class EvacuationController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
+        // The Android app appends "EvacNavApp" to its user-agent (capacitor.config)
+        $isNativeApp = str_contains((string) $request->userAgent(), 'EvacNavApp');
         $activeAlert = EmergencyAlert::getActiveAlert();
         $assemblyPoint = AssemblyPoint::where('is_active', true)->first()
             ?? AssemblyPoint::first();
@@ -29,7 +31,7 @@ class EvacuationController extends Controller
         $vapidPublicKey = AdminSetting::get('vapid_public_key');
         $sirenEnabled = AdminSetting::get('siren_sound_enabled', '1') === '1';
 
-        return view('client.navigator', compact('activeAlert', 'assemblyPoint', 'vapidPublicKey', 'sirenEnabled'));
+        return view('client.navigator', compact('activeAlert', 'assemblyPoint', 'vapidPublicKey', 'sirenEnabled', 'isNativeApp'));
     }
 
     public function status()
@@ -84,6 +86,35 @@ class EvacuationController extends Controller
         ]);
     }
 
+    public function registerFcm(Request $request)
+    {
+        $validated = $request->validate([
+            'token' => ['required', 'string', 'max:512'],
+            'device_id' => ['nullable', 'string', 'max:255'],
+            'platform' => ['nullable', 'string', 'max:20'],
+        ]);
+
+        $token = \App\Models\FcmToken::updateOrCreate(
+            ['token' => $validated['token']],
+            [
+                'device_id' => $validated['device_id'] ?? null,
+                'platform' => $validated['platform'] ?? 'android',
+                'user_agent' => substr((string) $request->userAgent(), 0, 255),
+                'last_seen_at' => now(),
+            ]
+        );
+
+        return response()->json(['success' => true, 'id' => $token->id]);
+    }
+
+    public function unregisterFcm(Request $request)
+    {
+        $validated = $request->validate(['token' => ['required', 'string', 'max:512']]);
+        \App\Models\FcmToken::where('token', $validated['token'])->delete();
+
+        return response()->json(['success' => true]);
+    }
+
     public function vapidPublicKey()
     {
         return response()->json([
@@ -99,10 +130,11 @@ class EvacuationController extends Controller
             'status' => ['required', 'in:SAFE,INJURED,TRAPPED'],
             'latitude' => ['nullable', 'numeric'],
             'longitude' => ['nullable', 'numeric'],
-            'device_id' => ['nullable', 'string', 'max:100'],
+            'device_id' => ['nullable', 'string', 'max:512'],
         ]);
 
         $activeAlert = EmergencyAlert::getActiveAlert();
+        $rawDeviceId = $validated['device_id'] ?? $request->userAgent();
 
         $checkIn = \App\Models\EvacueeCheckIn::create([
             'emergency_alert_id' => $activeAlert?->id,
@@ -111,7 +143,7 @@ class EvacuationController extends Controller
             'status' => $validated['status'],
             'latitude' => $validated['latitude'] ?? null,
             'longitude' => $validated['longitude'] ?? null,
-            'device_id' => $validated['device_id'] ?? null,
+            'device_id' => $rawDeviceId ? substr((string) $rawDeviceId, 0, 255) : null,
         ]);
 
         return response()->json([

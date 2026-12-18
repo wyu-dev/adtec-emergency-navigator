@@ -199,6 +199,7 @@
             padding: 3px 10px; border-radius: 4px; display: none;
         }
         #compass-source.show   { display: inline-block; }
+        #compass-source.native,
         #compass-source.sensor { background: rgba(0,230,118,0.15); color: var(--green);  border: 1px solid rgba(0,230,118,0.3); }
         #compass-source.orient { background: rgba(255,214,0,0.15);  color: var(--yellow); border: 1px solid rgba(255,214,0,0.3); }
         #compass-source.gps    { background: rgba(255,106,0,0.15);  color: var(--orange); border: 1px solid rgba(255,106,0,0.3); }
@@ -291,7 +292,9 @@
         </div>
         <div class="subtitle">ADTEC JTM KUANTAN · EVACUATION PWA</div>
     </div>
+    @unless($isNativeApp ?? false)
     <a href="{{ route('login') }}" class="admin-link">🛡️ Admin</a>
+    @endunless
 </header>
 
 <!-- Emergency Top Banner -->
@@ -398,6 +401,12 @@
             <span>🔔</span>
             <span>Daftar Notifikasi Telefon</span>
         </button>
+    </div>
+
+    <div style="text-align:center;margin-top:6px;">
+        <a href="{{ route('privacy.policy') }}" style="font-family:'Share Tech Mono',monospace;font-size:0.72rem;color:#64748b;text-decoration:none;letter-spacing:1px;">
+            🔒 Dasar Privasi Aplikasi
+        </a>
     </div>
 </main>
 
@@ -551,6 +560,7 @@
 
     let userLat = null, userLng = null;
     let compassHeading = null;
+    let currentArrowAngle = 0;
     let hasCompass = false;
     let arrived = false;
     let sensorStarted = false;
@@ -581,6 +591,10 @@
     let sirenTimer = null;
 
     function startEmergencySiren() {
+        if (IS_NATIVE_APP) {
+            if (!sirenMuted) sirenControls.classList.add('show');
+            return;
+        }
         if (sirenMuted || sirenOsc) return;
         try {
             audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -625,11 +639,20 @@
     function toggleSirenMute() {
         sirenMuted = !sirenMuted;
         const btn = document.getElementById('btn-siren-mute');
+        const txt = document.getElementById('siren-status-text');
+        if (IS_NATIVE_APP) {
+            const EvacSensors = window.Capacitor?.Plugins?.EvacSensors;
+            if (EvacSensors) EvacSensors.stopSiren().catch(() => {});
+            sirenControls.classList.remove('show');
+            return;
+        }
         if (sirenMuted) {
             stopEmergencySiren();
+            if (txt) txt.textContent = 'SIREN DIBISUKAN';
             btn.textContent = 'Bunyikan Semula';
         } else {
             if (isEmergencyActive) startEmergencySiren();
+            if (txt) txt.textContent = 'SIREN AMARAN BERBUNYI';
             btn.textContent = 'Bisukan Audio';
         }
     }
@@ -657,8 +680,19 @@
         statusEl.className = type;
     }
 
+    function setArrowAngle(targetDeg) {
+        const delta = ((targetDeg - currentArrowAngle) % 360 + 540) % 360 - 180;
+        currentArrowAngle += delta;
+        arrowEl.style.transform = `rotate(${currentArrowAngle}deg)`;
+    }
+
     function updateUI() {
-        if (userLat === null) return;
+        if (userLat === null) {
+            if (hasCompass && compassHeading !== null) {
+                setArrowAngle(-compassHeading);
+            }
+            return;
+        }
         const dist = haversine(userLat, userLng, ASSEMBLY.lat, ASSEMBLY.lng);
         const bearing = calcBearing(userLat, userLng, ASSEMBLY.lat, ASSEMBLY.lng);
 
@@ -666,7 +700,7 @@
         bearingEl.innerHTML = `${Math.round(bearing)}<span>°</span>`;
 
         const angle = hasCompass && compassHeading !== null ? bearing - compassHeading : bearing;
-        arrowEl.style.transform = `rotate(${angle}deg)`;
+        setArrowAngle(angle);
 
         if (dist <= ARRIVED_THRESHOLD && !arrived) {
             arrived = true;
@@ -680,6 +714,7 @@
     function setCompassSource(type) {
         compassSrc.classList.add('show');
         const labels = {
+            native: '✓ KOMPAS: Sensor Native',
             sensor: '✓ KOMPAS: Sensor API',
             orient: '✓ KOMPAS: DeviceOrientation',
             gps: '⚠ GPS BEARING SAHAJA'
@@ -689,22 +724,43 @@
     }
 
     // ── GPS TRACKING ─────────────────────────────────────────
-    function startGPS() {
+    function applyLocation(lat, lng, accuracy) {
+        userLat = lat;
+        userLng = lng;
+        const acc = Math.max(1, Math.round(accuracy || 25));
+        gpsEl.innerHTML = `±${acc}<span style="font-size:0.6rem">m</span>`;
+        gpsEl.style.color = acc < 20 ? '#00e676' : acc < 50 ? '#ffd600' : '#ff6a00';
+        if (hasCompass) {
+            setStatus(isEmergencyActive ? '🚨 KECEMASAN AKTIF — Ikut anak panah' : 'SISTEM AKTIF — Siap Sedia', 'ok');
+        }
+        updateUI();
+    }
+
+    async function startGPS() {
+        const EvacSensors = IS_NATIVE_APP ? window.Capacitor?.Plugins?.EvacSensors : null;
+        if (EvacSensors) {
+            try {
+                await EvacSensors.addListener('location', (loc) => {
+                    applyLocation(loc.latitude, loc.longitude, loc.accuracy);
+                });
+                const res = await EvacSensors.startLocation();
+                if (!res || !res.granted) {
+                    setStatus('Sila benarkan akses Lokasi (GPS) untuk navigasi', 'err');
+                }
+                return;
+            } catch (e) {
+                console.warn('Native GPS fallback to WebView geolocation:', e);
+            }
+        }
+
         if (!navigator.geolocation) {
             setStatus('GPS tidak disokong pada pelayar ini', 'err');
             return;
         }
         navigator.geolocation.watchPosition(
-            pos => {
-                userLat = pos.coords.latitude;
-                userLng = pos.coords.longitude;
-                const acc = Math.round(pos.coords.accuracy);
-                gpsEl.innerHTML = `±${acc}<span style="font-size:0.6rem">m</span>`;
-                gpsEl.style.color = acc < 20 ? '#00e676' : acc < 50 ? '#ffd600' : '#ff6a00';
-                updateUI();
-            },
+            pos => applyLocation(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy),
             err => { setStatus('GPS ralat: ' + err.message, 'err'); },
-            { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
+            { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
         );
     }
 
@@ -714,57 +770,89 @@
         if (!hasCompass) {
             hasCompass = true;
             setCompassSource(source);
-            setStatus(isEmergencyActive ? '🚨 KECEMASAN AKTIF — Ikut anak panah' : 'SISTEM AKTIF — Siap Sedia', 'ok');
+            setStatus(
+                isEmergencyActive
+                    ? '🚨 KECEMASAN AKTIF — Ikut anak panah'
+                    : (userLat !== null ? 'SISTEM AKTIF — Siap Sedia' : 'Kompas aktif — mengesan GPS...'),
+                userLat !== null ? 'ok' : 'warn'
+            );
             renderSensorBtns(false, false);
         }
         updateUI();
     }
 
-    async function tryAbsoluteSensor() {
-        if (!('AbsoluteOrientationSensor' in window)) return false;
+    async function startNativeCompass() {
+        const EvacSensors = window.Capacitor?.Plugins?.EvacSensors;
+        if (!EvacSensors) return false;
         try {
-            const perms = await Promise.all([
-                navigator.permissions.query({ name: 'accelerometer' }),
-                navigator.permissions.query({ name: 'magnetometer' }),
-                navigator.permissions.query({ name: 'gyroscope' })
-            ]);
-            if (perms.some(p => p.state === 'denied')) return false;
-
-            const sensor = new AbsoluteOrientationSensor({ frequency: 30 });
-            sensor.addEventListener('error', () => {});
-            sensor.addEventListener('reading', () => {
-                const q = sensor.quaternion;
-                const h = Math.atan2(2 * (q[3] * q[2] + q[0] * q[1]), 1 - 2 * (q[1] * q[1] + q[2] * q[2])) * 180 / Math.PI;
-                onHeading((360 - ((h + 360) % 360)) % 360, 'sensor');
+            sensorStarted = true;
+            renderSensorBtns(false, false);
+            await EvacSensors.addListener('heading', (d) => {
+                if (typeof d.heading === 'number') {
+                    onHeading(d.heading, 'native');
+                }
             });
-            sensor.start();
+            const res = await EvacSensors.startCompass();
+            if (res && res.supported) {
+                if (typeof res.heading === 'number') {
+                    onHeading(res.heading, 'native');
+                }
+                return true;
+            }
+            // Device lacks magnetometer hardware -> immediate fallback to GPS bearing
+            setCompassSource('gps');
+            setStatus('Tiada sensor magnetik — guna arah GPS', 'warn');
             return true;
-        } catch (e) { return false; }
+        } catch (e) {
+            console.warn('Native compass failed:', e);
+            sensorStarted = false;
+            return false;
+        }
     }
 
-    function tryDeviceOrientation() {
+    function startWebSensors() {
         let gotData = false;
+
+        // 1. Start DeviceOrientation listeners immediately (no async permission delay)
         const handler = (e) => {
             let h = null;
             if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading;
             else if (e.alpha !== null && e.alpha !== undefined) h = (360 - e.alpha) % 360;
-            if (h !== null) { gotData = true; onHeading(h, 'orient'); }
+            if (h !== null) {
+                gotData = true;
+                onHeading(h, 'orient');
+            }
         };
-
         window.addEventListener('deviceorientationabsolute', handler, true);
         window.addEventListener('deviceorientation', handler, true);
+
+        // 2. Race AbsoluteOrientationSensor in parallel if supported
+        if ('AbsoluteOrientationSensor' in window) {
+            try {
+                const sensor = new AbsoluteOrientationSensor({ frequency: 25 });
+                sensor.addEventListener('error', () => {});
+                sensor.addEventListener('reading', () => {
+                    const q = sensor.quaternion;
+                    if (!q) return;
+                    const h = Math.atan2(2 * (q[3] * q[2] + q[0] * q[1]), 1 - 2 * (q[1] * q[1] + q[2] * q[2])) * 180 / Math.PI;
+                    gotData = true;
+                    onHeading((360 - ((h + 360) % 360)) % 360, 'sensor');
+                });
+                sensor.start();
+            } catch (e) {}
+        }
 
         setTimeout(() => {
             if (!gotData && !hasCompass) {
                 setCompassSource('gps');
                 setStatus('GPS aktif — kompas tidak tersedia', 'warn');
-                renderSensorBtns(true, true);
+                renderSensorBtns(true, !IS_NATIVE_APP);
             }
-        }, 3500);
+        }, 1500);
     }
 
     async function activateCompass() {
-        if (sensorStarted) return;
+        if (hasCompass) return;
         sensorStarted = true;
         setStatus('Mengaktifkan kompas...', 'warn');
         renderSensorBtns(false, false);
@@ -773,11 +861,16 @@
             startEmergencySiren();
         }
 
+        if (IS_NATIVE_APP && await startNativeCompass()) {
+            return;
+        }
+
         // iOS 13+
         if (typeof DeviceOrientationEvent?.requestPermission === 'function') {
             try {
                 const r = await DeviceOrientationEvent.requestPermission();
                 if (r !== 'granted') {
+                    sensorStarted = false;
                     setStatus('Kebenaran kompas ditolak', 'err');
                     renderSensorBtns(true, true);
                     return;
@@ -785,8 +878,7 @@
             } catch (e) {}
         }
 
-        const ok = await tryAbsoluteSensor();
-        if (!ok) tryDeviceOrientation();
+        startWebSensors();
     }
 
     function renderSensorBtns(showActivate, showSettings) {
@@ -822,7 +914,30 @@
     function closeModal() { document.getElementById('modal-overlay').classList.remove('show'); }
 
     // ── CHECK-IN & FLOORPLAN MODAL HELPERS ──────────────────
+    function getOrCreateDeviceId() {
+        try {
+            let id = localStorage.getItem('evacnav_device_id');
+            if (!id) {
+                const prefix = IS_NATIVE_APP ? 'app-' : 'web-';
+                const rand = (crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2)));
+                id = (prefix + rand).slice(0, 64);
+                localStorage.setItem('evacnav_device_id', id);
+            }
+            return id;
+        } catch (e) {
+            return (IS_NATIVE_APP ? 'app-' : 'web-') + navigator.userAgent.slice(0, 80);
+        }
+    }
+
     function openCheckInModal() {
+        try {
+            const savedName = localStorage.getItem('evacnav_name');
+            const savedMatric = localStorage.getItem('evacnav_matric');
+            const nameInput = document.getElementById('checkin-name');
+            const matricInput = document.getElementById('checkin-matric');
+            if (savedName && !nameInput.value) nameInput.value = savedName;
+            if (savedMatric && !matricInput.value) matricInput.value = savedMatric;
+        } catch (e) {}
         document.getElementById('modal-checkin').style.display = 'flex';
     }
     function closeCheckInModal() {
@@ -845,13 +960,26 @@
         btn.innerHTML = '<span>⏳ Menghantar...</span>';
         btn.disabled = true;
 
+        const rawName = document.getElementById('checkin-name').value.trim();
+        const rawMatric = document.getElementById('checkin-matric').value.trim();
+        try {
+            if (rawName) localStorage.setItem('evacnav_name', rawName);
+            if (rawMatric) localStorage.setItem('evacnav_matric', rawMatric);
+        } catch (e) {}
+
         const payload = {
-            name: document.getElementById('checkin-name').value || 'Penghuni ADTEC',
-            matric_no: document.getElementById('checkin-matric').value || null,
+            name: rawName || 'Penghuni ADTEC',
+            matric_no: rawMatric || null,
             status: document.getElementById('checkin-status').value,
             latitude: userLat,
             longitude: userLng,
-            device_id: navigator.userAgent
+            device_id: getOrCreateDeviceId()
+        };
+
+        const statusLabels = {
+            SAFE: 'SELAMAT',
+            INJURED: 'CEDERA RINGAN',
+            TRAPPED: 'PERLU BANTUAN'
         };
 
         try {
@@ -863,16 +991,17 @@
                 },
                 body: JSON.stringify(payload)
             });
-            const data = await res.json();
+            const data = await res.json().catch(() => ({}));
             if (res.ok) {
                 alert(data.message || 'Pendaftaran kehadiran berjaya direkodkan!');
                 closeCheckInModal();
                 const mainBtn = document.getElementById('btn-checkin');
                 if (mainBtn) {
-                    mainBtn.innerHTML = '<span>✓</span><span>STATUS TERKINI: ' + payload.status + '</span>';
+                    const label = statusLabels[payload.status] || payload.status;
+                    mainBtn.innerHTML = '<span>✓</span><span>STATUS DIHANTAR: ' + label + '</span>';
                 }
             } else {
-                alert('Gagal menghantar pendaftaran status.');
+                alert(data.message || 'Gagal menghantar pendaftaran status (Kod ' + res.status + ').');
             }
         } catch (e) {
             console.error("Check-in error:", e);
@@ -980,14 +1109,62 @@
         return outputArray;
     }
 
+    // ── NATIVE ANDROID APP (Capacitor + FCM) ──────────────────
+    const IS_NATIVE_APP = {{ ($isNativeApp ?? false) ? 'true' : 'false' }}
+        || !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+
+    async function registerNativePush() {
+        const btn = document.getElementById('btn-push-subscribe');
+        const Push = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.PushNotifications;
+        if (!Push) { return; }
+
+        try {
+            let perm = await Push.checkPermissions();
+            if (perm.receive !== 'granted') {
+                perm = await Push.requestPermissions();
+            }
+            if (perm.receive !== 'granted') {
+                if (btn) btn.innerHTML = '<span>🔔</span><span>Benarkan Notifikasi di Tetapan</span>';
+                return;
+            }
+
+            await Push.addListener('registration', async (t) => {
+                try {
+                    const res = await fetch('/api/fcm/register', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                        body: JSON.stringify({ token: t.value, platform: 'android' })
+                    });
+                    if (res.ok && btn) {
+                        btn.className = 'btn btn-emerald';
+                        btn.innerHTML = '<span>✓</span><span>Siren Kecemasan Aktif</span>';
+                        btn.disabled = true;
+                    }
+                } catch (e) { console.warn('FCM register failed', e); }
+            });
+            await Push.addListener('registrationError', (e) => console.error('FCM registration error', e));
+            await Push.register();
+        } catch (e) {
+            console.error('Native push setup failed', e);
+        }
+    }
+
     // ── INITIALIZATION ────────────────────────────────────────
-    window.addEventListener('load', () => {
+    window.addEventListener('load', async () => {
         setStatus('GPS sedang mengesan kedudukan...', 'warn');
+        if (IS_NATIVE_APP) {
+            registerNativePush();
+            const nativeStarted = await startNativeCompass();
+            if (!nativeStarted) {
+                renderSensorBtns(true, false);
+            }
+        } else {
+            renderSensorBtns(true, false);
+        }
         startGPS();
-        renderSensorBtns(true, false);
 
         // Register Service Worker for PWA
-        if ('serviceWorker' in navigator) {
+        if (!IS_NATIVE_APP && 'serviceWorker' in navigator) {
             navigator.serviceWorker.register('/sw.js').then(reg => {
                 console.log('ServiceWorker registered:', reg.scope);
             }).catch(err => {
@@ -1003,6 +1180,7 @@
         if (isEmergencyActive) {
             emergencyBanner.classList.add('show');
             sopBox.classList.add('show');
+            if (IS_NATIVE_APP) sirenControls.classList.add('show');
             setStatus('🚨 KECEMASAN AKTIF — Sila keluar sekarang!', 'err');
         }
 

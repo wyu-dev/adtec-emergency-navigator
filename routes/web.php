@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Route;
 // Client PWA Navigation (Default Root)
 Route::get('/', [EvacuationController::class, 'index'])->name('evacuation.client');
 Route::get('/evacuate', [EvacuationController::class, 'index'])->name('evacuation.direct');
+Route::view('/privacy', 'privacy')->name('privacy.policy');
 
 // Authentication (Admin)
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');

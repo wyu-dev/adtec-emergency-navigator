@@ -27,3 +27,8 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+/storage/app/firebase-credentials.json
+*.keystore
+*.jks
+google-services.json

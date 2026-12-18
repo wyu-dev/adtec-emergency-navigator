@@ -6,6 +6,7 @@ use App\Models\AdminSetting;
 use App\Models\AssemblyPoint;
 use App\Models\EmergencyAlert;
 use App\Models\PushSubscription;
+use App\Services\FcmService;
 use App\Services\WebPushService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -13,10 +14,12 @@ use Illuminate\Support\Facades\Auth;
 class AdminController extends Controller
 {
     protected WebPushService $webPush;
+    protected FcmService $fcm;
 
-    public function __construct(WebPushService $webPush)
+    public function __construct(WebPushService $webPush, FcmService $fcm)
     {
         $this->webPush = $webPush;
+        $this->fcm = $fcm;
     }
 
     public function dashboard()
@@ -104,9 +107,26 @@ class AdminController extends Controller
             ]
         );
 
+        // Broadcast FCM (data-only) to the Android app -> native siren
+        $fcmSent = $this->fcm->broadcast(
+            action: 'ALERT',
+            title: $alert->title,
+            body: $alert->message,
+            data: [
+                'alert_id' => $alert->id,
+                'type' => $alert->type,
+                'severity' => $alert->severity,
+                'assembly_point' => $alert->assemblyPoint?->name ?? '',
+                'url' => route('evacuation.client'),
+            ]
+        );
+
         $msg = "AMARAN KECEMASAN TELAH DIAKTIFKAN!";
         if ($pushed > 0) {
             $msg .= " Web Push dihantar ke {$pushed} peranti berdaftar.";
+        }
+        if ($fcmSent > 0) {
+            $msg .= " Siren app dihantar ke {$fcmSent} telefon.";
         }
 
         return redirect()->route('admin.dashboard')->with('status_emergency', $msg);
@@ -128,6 +148,14 @@ class AdminController extends Controller
             title: '🟢 KEADAAN SELAMAT (ALL CLEAR)',
             message: 'Amaran kecemasan telah ditamatkan oleh pegawai keselamatan. Keadaan kembali terkawal.',
             url: route('evacuation.client')
+        );
+
+        // Stop the siren on Android app devices
+        $this->fcm->broadcast(
+            action: 'CLEAR',
+            title: 'KEADAAN SELAMAT (ALL CLEAR)',
+            body: 'Amaran kecemasan telah ditamatkan.',
+            data: ['url' => route('evacuation.client')]
         );
 
         return redirect()->route('admin.dashboard')

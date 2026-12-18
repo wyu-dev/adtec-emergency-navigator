@@ -70,7 +70,13 @@ class WebPushService
                     'contentEncoding' => $sub->content_encoding ?: 'aes128gcm',
                 ]);
 
-                $this->webPush->queueNotification($subscription, $payload);
+                $options = [
+                    'TTL' => 2419200, // Simpan di server push sehingga 4 minggu
+                    'urgency' => 'high', // Paksa pelayan Google FCM/Apple kejutkan telefon serta-merta dari Doze mode
+                    'topic' => 'emergency-alert',
+                ];
+
+                $this->webPush->queueNotification($subscription, $payload, $options);
             } catch (\Exception $e) {
                 Log::warning('Error queuing push notification: ' . $e->getMessage());
             }
